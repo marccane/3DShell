@@ -1,10 +1,9 @@
-#include <codecvt>
-#include <locale>
 #include <string>
 #include <vector>
 
 #include "archive_helper.h"
 #include "c2d_helper.h"
+#include "utf.h"
 #include "colours.h"
 #include "config.h"
 #include "fs.h"
@@ -50,8 +49,8 @@ namespace Options {
         std::string path = cfg.cwd;
         std::string name = OSK::GetText("New Folder", "Enter folder name");
         path.append(name);
-        std::u16string path_u16 = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.from_bytes(path.data());
-        
+        std::u16string path_u16 = UTF::to_utf16(path);
+
         if (R_SUCCEEDED(FSUSER_CreateDirectory(archive, fsMakePath(PATH_UTF16, path_u16.c_str()), 0))) {
             FS::GetDirList(cfg.cwd, item->entries);
             GUI::ResetCheckbox(item);
@@ -62,8 +61,8 @@ namespace Options {
         std::string path = cfg.cwd;
         std::string name = OSK::GetText("New File", "Enter file name");
         path.append(name);
-        std::u16string path_u16 = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.from_bytes(path.data());
-        
+        std::u16string path_u16 = UTF::to_utf16(path);
+
         if (R_SUCCEEDED(FSUSER_CreateFile(archive, fsMakePath(PATH_UTF16, path_u16.c_str()), 0, 0))) {
             FS::GetDirList(cfg.cwd, item->entries);
             GUI::ResetCheckbox(item);
@@ -93,7 +92,7 @@ namespace Options {
             for (u32 i = 0; i < item->checked.size(); i++) {
                 if (item->checked.at(i)) {
                     const std::u16string n = reinterpret_cast<const char16_t *>(item->entries[i].name);
-                    paths.push_back(cfg.cwd + std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.to_bytes(n.data()));
+                    paths.push_back(cfg.cwd + UTF::to_utf8(n));
                 }
             }
             std::string cwd_trim = cfg.cwd.substr(0, cfg.cwd.size() - 1);
@@ -103,7 +102,7 @@ namespace Options {
             dest_path = cfg.cwd + archive_name + ".zip";
         } else {
             const std::u16string n = reinterpret_cast<const char16_t *>(item->entries[item->selected].name);
-            const std::string filename = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.to_bytes(n.data());
+            const std::string filename = UTF::to_utf8(n);
             paths.push_back(cfg.cwd + filename);
             dest_path = cfg.cwd + filename + ".zip";
         }
@@ -262,7 +261,7 @@ namespace GUI {
 
         if (*kDown & KEY_A) {
             const std::u16string entry_name_utf16 = reinterpret_cast<const char16_t *>(item->entries[item->selected].name);
-            const std::string filename = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.to_bytes(entry_name_utf16.data());
+            const std::string filename = UTF::to_utf8(entry_name_utf16);
 
             if (row == 0) {
                 if (!options_more) {
@@ -356,7 +355,7 @@ namespace GUI {
                     Options::Copy(item);
                 else {
                     const std::u16string entry_name_utf16 = reinterpret_cast<const char16_t *>(item->entries[item->selected].name);
-                    const std::string filename = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.to_bytes(entry_name_utf16.data());
+                    const std::string filename = UTF::to_utf8(entry_name_utf16);
                     Options::Rename(item, filename);
                 }
             }

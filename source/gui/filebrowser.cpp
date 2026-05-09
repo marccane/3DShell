@@ -1,6 +1,4 @@
 #include <algorithm>
-#include <codecvt>
-#include <locale>
 
 #include "archive_helper.h"
 #include "c2d_helper.h"
@@ -9,6 +7,7 @@
 #include "fs.h"
 #include "gui.h"
 #include "textures.h"
+#include "utf.h"
 #include "utils.h"
 
 namespace GUI {
@@ -38,7 +37,7 @@ namespace GUI {
 
         for (u32 i = start; i < item->entries.size(); i++) {
             const std::u16string entry_name_utf16 = reinterpret_cast<const char16_t *>(item->entries[i].name);
-            const std::string filename = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.to_bytes(entry_name_utf16.data());
+            const std::string filename = UTF::to_utf8(entry_name_utf16);
 
             if (i == static_cast<u32>(item->selected))
                 C2D::Rect(0, start_y + (sel_dist * (i - start)), 400, sel_dist, cfg.dark_theme? SELECTOR_COLOUR_DARK : SELECTOR_COLOUR_LIGHT);
@@ -102,7 +101,7 @@ namespace GUI {
 
         if (*kDown & KEY_A) {
             const std::u16string entry_name_utf16 = reinterpret_cast<const char16_t *>(item->entries[item->selected].name);
-            const std::string filename = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.to_bytes(entry_name_utf16.data());
+            const std::string filename = UTF::to_utf8(entry_name_utf16);
 
             if (item->entries[item->selected].attributes & FS_ATTRIBUTE_DIRECTORY) {
                 if (item->entries.size() != 0) {

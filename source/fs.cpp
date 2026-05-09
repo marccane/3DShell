@@ -1,13 +1,12 @@
 #include <algorithm>
-#include <codecvt>
 #include <cstring>
 #include <filesystem>
-#include <locale>
 
 #include "config.h"
 #include "fs.h"
 #include "gui.h"
 #include "log.h"
+#include "utf.h"
 #include "utils.h"
 
 FS_Archive archive, sdmc_archive, nand_archive;
@@ -43,7 +42,7 @@ namespace FS {
     
     bool FileExists(FS_Archive archive, const std::string &path) {
         Handle handle;
-        std::u16string path_u16 = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.from_bytes(path.data());
+        std::u16string path_u16 = UTF::to_utf16(path);
         
         if (R_FAILED(FSUSER_OpenFile(&handle, archive, fsMakePath(PATH_UTF16, path_u16.c_str()), FS_OPEN_READ, 0)))
             return false;
@@ -56,7 +55,7 @@ namespace FS {
     
     bool DirExists(FS_Archive archive, const std::string &path) {
         Handle handle;
-        std::u16string path_u16 = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.from_bytes(path.data());
+        std::u16string path_u16 = UTF::to_utf16(path);
         
         if (R_FAILED(FSUSER_OpenDirectory(&handle, archive, fsMakePath(PATH_UTF16, path_u16.c_str()))))
             return false;
@@ -166,7 +165,7 @@ namespace FS {
             
         Result ret = 0;
         Handle dir = 0;
-        std::u16string path_u16 = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.from_bytes(path.data());
+        std::u16string path_u16 = UTF::to_utf16(path);
         
         if (R_FAILED(ret = FSUSER_OpenDirectory(&dir, archive, fsMakePath(PATH_UTF16, path_u16.c_str())))) {
             Log::Error("FSUSER_OpenDirectory(%s) failed: 0x%x\n", path.c_str(), ret);
@@ -230,7 +229,7 @@ namespace FS {
     Result Delete(FS_DirectoryEntry *entry) {
         Result ret = 0;
         
-        std::u16string cwd = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.from_bytes(cfg.cwd.data());
+        std::u16string cwd = UTF::to_utf16(cfg.cwd);
         std::u16string path = cwd;
         path.append(reinterpret_cast<const char16_t *>(entry->name));
         
@@ -252,8 +251,8 @@ namespace FS {
     
     Result Rename(FS_DirectoryEntry *entry, const std::string &filename) {
         Result ret = 0;
-        std::u16string cwd = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.from_bytes(cfg.cwd.data());
-        std::u16string filename_u16 = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.from_bytes(filename.data());
+        std::u16string cwd = UTF::to_utf16(cfg.cwd);
+        std::u16string filename_u16 = UTF::to_utf16(filename);
         
         std::u16string path = cwd;
         path.append(reinterpret_cast<const char16_t *>(entry->name));
@@ -313,7 +312,7 @@ namespace FS {
         const u64 buf_size = 0x10000;
         u64 offset = 0;
         u8 *buf = new u8[buf_size];
-        std::string filename = std::filesystem::path(std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.to_bytes(src_path.data())).filename();
+        std::string filename = std::filesystem::path(UTF::to_utf8(src_path)).filename();
         
         do {
             if (Utils::IsCancelButtonPressed()) {
@@ -406,7 +405,7 @@ namespace FS {
     
     void Copy(FS_DirectoryEntry *entry, const std::string &path) {
         FS::ClearFSCopyEntry();
-        fs_copy_entry.copy_path = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.from_bytes(path.data());
+        fs_copy_entry.copy_path = UTF::to_utf16(path);
         fs_copy_entry.copy_path.append(reinterpret_cast<const char16_t *>(entry->name));
         fs_copy_entry.copy_filename.append(reinterpret_cast<const char16_t *>(entry->name));
         
@@ -418,7 +417,7 @@ namespace FS {
     
     Result Paste(void) {
         Result ret = 0;
-        std::u16string path = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.from_bytes(cfg.cwd.data());
+        std::u16string path = UTF::to_utf16(cfg.cwd);
         path.append(fs_copy_entry.copy_filename);
         
         if (fs_copy_entry.is_dir) // Copy folder recursively
@@ -432,7 +431,7 @@ namespace FS {
     
     Result Move(void) {
         Result ret = 0;
-        std::u16string path = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.from_bytes(cfg.cwd.data());
+        std::u16string path = UTF::to_utf16(cfg.cwd);
         path.append(fs_copy_entry.copy_filename);
         
         if (fs_copy_entry.is_dir) {

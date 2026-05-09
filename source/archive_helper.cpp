@@ -1,13 +1,11 @@
 #include <archive.h>
 #include <archive_entry.h>
 #include <algorithm>
-#include <codecvt>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
-#include <locale>
 #include <string>
 #include <vector>
 #include <zlib.h>
@@ -16,6 +14,7 @@
 #include "fs.h"
 #include "gui.h"
 #include "log.h"
+#include "utf.h"
 #include "utils.h"
 
 mode_t umask(mode_t mask) {
@@ -321,7 +320,7 @@ namespace ArchiveHelper {
             if (count != 1) break;
 
             const std::u16string name_u16 = reinterpret_cast<const char16_t *>(e.name);
-            const std::string name = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.to_bytes(name_u16.data());
+            const std::string name = UTF::to_utf8(name_u16);
 
             if (e.attributes & FS_ATTRIBUTE_DIRECTORY) {
                 entries.push_back({src_path + name + "/", prefix + name + "/", true, 0});
