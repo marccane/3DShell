@@ -3,6 +3,7 @@
 
 #include "archive_helper.h"
 #include "c2d_helper.h"
+#include "checksum.h"
 #include "utf.h"
 #include "colours.h"
 #include "config.h"
@@ -135,6 +136,22 @@ namespace Options {
         }
     }
 
+    static void ComputeChecksum(MenuItem *item, const std::string &filename) {
+        if (item->entries[item->selected].attributes & FS_ATTRIBUTE_DIRECTORY)
+            return;
+
+        std::string path = cfg.cwd + filename;
+        std::string md5 = Checksum::MD5(path);
+        if (md5.empty()) {
+            item->state = MENU_STATE_FILEBROWSER;
+            return;
+        }
+
+        std::string short_name = filename.length() > 30 ? filename.substr(filename.length() - 30) : filename;
+        GUI::SetMessage("MD5 Checksum", short_name, md5);
+        item->state = MENU_STATE_MESSAGE;
+    }
+
     static void Rename(MenuItem *item, const std::string &filename) {
         std::string path = OSK::GetText(filename, "Enter new name");
 
@@ -217,7 +234,9 @@ namespace GUI {
             C2D::Rect(160, 142, 103, 36, cfg.dark_theme? SELECTOR_COLOUR_DARK : SELECTOR_COLOUR_LIGHT);
         else if (column == 3 && !options_more)
             C2D::Rect((256 - cancel_width) - 5, (221 - cancel_height) - 5, cancel_width+ 10, cancel_height + 10, cfg.dark_theme? SELECTOR_COLOUR_DARK : SELECTOR_COLOUR_LIGHT);
-        else if (column == 2 && options_more)
+        else if (row == 0 && column == 2 && options_more)
+            C2D::Rect(56, 142, 103, 36, cfg.dark_theme? SELECTOR_COLOUR_DARK : SELECTOR_COLOUR_LIGHT);
+        else if (column == 3 && options_more)
             C2D::Rect((256 - cancel_width) - 5, (221 - cancel_height) - 5, cancel_width + 10, cancel_height + 10, cfg.dark_theme? SELECTOR_COLOUR_DARK : SELECTOR_COLOUR_LIGHT);
             
         C2D::Text(256 - cancel_width, 221 - cancel_height - 3, 0.42f, cfg.dark_theme? TITLE_COLOUR_DARK : TITLE_COLOUR, "CANCEL");
@@ -233,6 +252,7 @@ namespace GUI {
         else {
             C2D::Text(66, 78, 0.42f, cfg.dark_theme? TEXT_MIN_COLOUR_DARK : TEXT_MIN_COLOUR_LIGHT, "New folder");
             C2D::Text(66, 114, 0.42f, cfg.dark_theme? TEXT_MIN_COLOUR_DARK : TEXT_MIN_COLOUR_LIGHT, "Rename");
+            C2D::Text(66, 150, 0.42f, cfg.dark_theme? TEXT_MIN_COLOUR_DARK : TEXT_MIN_COLOUR_LIGHT, "Checksum");
             C2D::Text(170, 78, 0.42f, cfg.dark_theme? TEXT_MIN_COLOUR_DARK : TEXT_MIN_COLOUR_LIGHT, "New file");
             C2D::Text(170, 114, 0.42f, cfg.dark_theme? TEXT_MIN_COLOUR_DARK : TEXT_MIN_COLOUR_LIGHT, "Compress zip");
         }
@@ -254,9 +274,11 @@ namespace GUI {
             Utils::SetBounds(&column, 0, 3);
         }
         else {
-            Utils::SetBounds(&column, 0, 2);
-            
+            Utils::SetBounds(&column, 0, 3);
             Utils::SetBounds(&row, 0, 1);
+            // Checksum is only at row 0, col 2 — clamp row when on that column
+            if (column == 2 && row > 0)
+                row = 0;
         }
 
         if (*kDown & KEY_A) {
@@ -277,6 +299,8 @@ namespace GUI {
                         Options::CreateFolder(item);
                     else if (column == 1)
                         Options::Rename(item, filename);
+                    else if (column == 2)
+                        Options::ComputeChecksum(item, filename);
                 }
             }
             else if (row == 1) {
@@ -371,12 +395,19 @@ namespace GUI {
                     Options::Compress(item);
             }
         }
-        else if ((Touch::Rect(56, 142, 159, 178)) && (!options_more)) {
+        else if (Touch::Rect(56, 142, 159, 178)) {
             row = 0;
             column = 2;
-            
-            if (*kDown & KEY_TOUCH)
-                item->state = MENU_STATE_DELETE;
+
+            if (*kDown & KEY_TOUCH) {
+                if (!options_more)
+                    item->state = MENU_STATE_DELETE;
+                else {
+                    const std::u16string entry_name_utf16 = reinterpret_cast<const char16_t *>(item->entries[item->selected].name);
+                    const std::string filename = UTF::to_utf8(entry_name_utf16);
+                    Options::ComputeChecksum(item, filename);
+                }
+            }
         }
         else if ((Touch::Rect(160, 142, 263, 178)) && (!options_more)) {
             row = 1;
