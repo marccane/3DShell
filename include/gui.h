@@ -14,7 +14,8 @@ enum MENU_STATES {
     MENU_STATE_IMAGEVIEWER,
     MENU_STATE_ARCHIVEEXTRACT,
     MENU_STATE_TEXTREADER,
-    MENU_STATE_UPDATE
+    MENU_STATE_UPDATE,
+    MENU_STATE_MESSAGE
 };
 
 typedef struct {
@@ -51,6 +52,9 @@ namespace GUI {
     void ControlImageViewer(MenuItem *item, u32 *kDown, u32 *kHeld, u64 *delta_time);
     void DisplayDeleteOptions(MenuItem *item);
     void ControlDeleteOptions(MenuItem *item, u32 *kDown);
+    void SetMessage(const std::string &title, const std::string &line1, const std::string &line2 = "");
+    void DisplayMessage(void);
+    void ControlMessage(MenuItem *item, u32 *kDown);
     void DisplayUpdateOptions(bool *connection_status, bool *available, const std::string &tag);
     void ControlUpdateOptions(MenuItem *item, u32 *kDown, bool *state, bool *connection_status, bool *available, const std::string &tag);
 }

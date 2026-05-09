@@ -1,9 +1,15 @@
 #include <archive.h>
 #include <archive_entry.h>
+#include <algorithm>
+#include <codecvt>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
+#include <locale>
 #include <string>
+#include <vector>
 #include <zlib.h>
 
 #include "config.h"
@@ -14,6 +20,15 @@
 
 mode_t umask(mode_t mask) {
     return 0;
+}
+
+static void MakeDirs(const std::string &path) {
+    size_t pos = path.find('/', cfg.cwd.size());
+    while (pos != std::string::npos) {
+        std::string dir = path.substr(0, pos);
+        FSUSER_CreateDirectory(archive, fsMakePath(PATH_ASCII, dir.c_str()), 0);
+        pos = path.find('/', pos + 1);
+    }
 }
 
 namespace ArchiveHelper {
@@ -68,9 +83,6 @@ namespace ArchiveHelper {
 
         u64 index = 0, count = ArchiveHelper::CountFiles(path);
         std::string filename = std::filesystem::path(path).filename();
-        std::string dest = cfg.cwd;
-        dest.append(std::filesystem::path(path).stem());
-        FSUSER_CreateDirectory(archive, fsMakePath(PATH_ASCII, dest.c_str()), 0);
 
         struct archive_entry *entry = nullptr;
         while((ret = archive_read_next_header(arch, &entry)) == ARCHIVE_OK) {
@@ -86,14 +98,22 @@ namespace ArchiveHelper {
                 break;
             if (ret < ARCHIVE_OK)
                 Log::Error("archive_read_next_header(%s) failed: %s\n", path.c_str(), archive_error_string(arch));
-            
+
             const char *entry_name = archive_entry_pathname(entry);
-            std::string dest_path = dest + "/";
-            dest_path.append(entry_name);
+            std::string dest_path = cfg.cwd + entry_name;
+            MakeDirs(dest_path);
             
             archive_entry_update_pathname_utf8(entry, dest_path.c_str());
             
             s64 entry_size = archive_entry_size(entry);
+
+            if (archive_entry_filetype(entry) == AE_IFDIR) {
+                FSUSER_CreateDirectory(archive, fsMakePath(PATH_ASCII, dest_path.c_str()), 0);
+                GUI::ProgressBar("Extracting", filename, index, count);
+                index++;
+                continue;
+            }
+
             ret = archive_write_header(ext, entry);
             if (ret < ARCHIVE_OK)
                 Log::Error("archive_write_header(%s) failed: %s\n", dest_path.c_str(), archive_error_string(arch));
@@ -250,6 +270,209 @@ namespace ArchiveHelper {
         delete[] buf;
         std::fclose(src);
         gzclose(dest);
+        return 0;
+    }
+
+    struct MemBuf {
+        u8 *data = nullptr;
+        size_t size = 0;
+        size_t cap = 0;
+        bool oom = false;
+
+        ~MemBuf() { std::free(data); }
+
+        bool append(const void *src, size_t len) {
+            if (size + len > cap) {
+                size_t new_cap = std::max(cap * 2, size + len + 0x100000u);
+                u8 *p = static_cast<u8 *>(std::realloc(data, new_cap));
+                if (!p) { oom = true; return false; }
+                data = p;
+                cap = new_cap;
+            }
+            std::memcpy(data + size, src, len);
+            size += len;
+            return true;
+        }
+    };
+
+    static la_ssize_t memWriteCb(struct archive *, void *ud, const void *buf, size_t len) {
+        auto *mb = static_cast<MemBuf *>(ud);
+        if (!mb->append(buf, len)) return -1;
+        return static_cast<la_ssize_t>(len);
+    }
+
+    struct ArchiveDirEntry {
+        std::string full_path;
+        std::string entry_name;
+        bool is_dir;
+        u64 size;
+    };
+
+    static void CollectEntries(const std::string &src_path, const std::string &prefix,
+                                std::vector<ArchiveDirEntry> &entries) {
+        Handle dir;
+        if (R_FAILED(FSUSER_OpenDirectory(&dir, archive, fsMakePath(PATH_ASCII, src_path.c_str()))))
+            return;
+
+        u32 count = 0;
+        do {
+            FS_DirectoryEntry e;
+            if (R_FAILED(FSDIR_Read(dir, &count, 1, &e))) break;
+            if (count != 1) break;
+
+            const std::u16string name_u16 = reinterpret_cast<const char16_t *>(e.name);
+            const std::string name = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.to_bytes(name_u16.data());
+
+            if (e.attributes & FS_ATTRIBUTE_DIRECTORY) {
+                entries.push_back({src_path + name + "/", prefix + name + "/", true, 0});
+                CollectEntries(src_path + name + "/", prefix + name + "/", entries);
+            } else {
+                entries.push_back({src_path + name, prefix + name, false, e.fileSize});
+            }
+        } while (count > 0);
+
+        FSDIR_Close(dir);
+    }
+
+    static int WriteFileEntry(struct archive *a, const std::string &file_path,
+                               const std::string &entry_name, const std::string &display_name,
+                               u64 &progress, u64 total, u64 file_size) {
+        Handle src_handle;
+        if (R_FAILED(FSUSER_OpenFile(&src_handle, archive, fsMakePath(PATH_ASCII, file_path.c_str()), FS_OPEN_READ, 0)))
+            return -1;
+
+        struct archive_entry *entry = archive_entry_new();
+        archive_entry_set_pathname(entry, entry_name.c_str());
+        archive_entry_set_filetype(entry, AE_IFREG);
+        archive_entry_set_perm(entry, 0644);
+        archive_entry_set_size(entry, file_size);
+        archive_entry_set_mtime(entry, std::time(nullptr), 0);
+        archive_write_header(a, entry);
+        archive_entry_free(entry);
+
+        const u64 buf_size = 0x10000;
+        u8 *buf = new u8[buf_size];
+        u64 offset = 0;
+        u32 bytes_read = 0;
+
+        while (offset < file_size) {
+            if (Utils::IsCancelButtonPressed()) {
+                delete[] buf;
+                FSFILE_Close(src_handle);
+                return 1;
+            }
+
+            u64 to_read = std::min(buf_size, file_size - offset);
+            if (R_FAILED(FSFILE_Read(src_handle, &bytes_read, offset, buf, to_read))) {
+                delete[] buf;
+                FSFILE_Close(src_handle);
+                return -1;
+            }
+
+            archive_write_data(a, buf, bytes_read);
+            offset += bytes_read;
+            progress += bytes_read;
+            GUI::ProgressBar("Compressing", display_name, progress, total > 0 ? total : 1);
+        }
+
+        delete[] buf;
+        FSFILE_Close(src_handle);
+        return 0;
+    }
+
+    int CompressZip(const std::string &path) {
+        std::string filename = std::filesystem::path(path).filename().string();
+        std::string dest_path = cfg.cwd + filename + ".zip";
+
+        // Check if destination already exists
+        Handle check;
+        bool dest_exists = R_SUCCEEDED(FSUSER_OpenFile(&check, archive, fsMakePath(PATH_ASCII, dest_path.c_str()), FS_OPEN_READ, 0));
+        if (dest_exists) {
+            FSFILE_Close(check);
+            return -2; // destination .zip already exists
+        }
+
+        // Check if source is a directory
+        Handle dir_check;
+        bool is_dir = R_SUCCEEDED(FSUSER_OpenDirectory(&dir_check, archive, fsMakePath(PATH_ASCII, path.c_str())));
+        if (is_dir) FSDIR_Close(dir_check);
+
+        // Collect entries (single file or full dir tree) with sizes for progress tracking
+        std::vector<ArchiveDirEntry> entries;
+        if (is_dir) {
+            std::string dir_path = path + "/";
+            CollectEntries(dir_path, filename + "/", entries);
+        } else {
+            u64 size = 0;
+            Handle f;
+            if (R_SUCCEEDED(FSUSER_OpenFile(&f, archive, fsMakePath(PATH_ASCII, path.c_str()), FS_OPEN_READ, 0))) {
+                FSFILE_GetSize(f, &size);
+                FSFILE_Close(f);
+            }
+            entries.push_back({path, filename, false, size});
+        }
+
+        u64 total = 0;
+        for (auto &e : entries)
+            if (!e.is_dir) total += e.size;
+
+        // Build archive in memory via callbacks — avoids fseek issues with 3DS newlib
+        MemBuf mb;
+        struct archive *a = archive_write_new();
+        archive_write_set_format_zip(a);
+        archive_write_set_options(a, "zip:compression=deflate:compression-level=1");
+        archive_write_open(a, &mb, nullptr, memWriteCb, nullptr);
+
+        u64 progress = 0;
+        int ret = 0;
+
+        for (auto &e : entries) {
+            if (Utils::IsCancelButtonPressed()) {
+                ret = 1;
+                break;
+            }
+
+            if (e.is_dir) {
+                struct archive_entry *ae = archive_entry_new();
+                archive_entry_set_pathname(ae, e.entry_name.c_str());
+                archive_entry_set_filetype(ae, AE_IFDIR);
+                archive_entry_set_perm(ae, 0755);
+                archive_entry_set_size(ae, 0);
+                archive_entry_set_mtime(ae, std::time(nullptr), 0);
+                archive_write_header(a, ae);
+                archive_entry_free(ae);
+            } else {
+                ret = WriteFileEntry(a, e.full_path, e.entry_name, filename, progress, total, e.size);
+                if (ret != 0) break;
+            }
+        }
+
+        archive_write_close(a);
+        archive_write_free(a);
+
+        if (ret != 0 || mb.oom)
+            return ret != 0 ? ret : -1;
+
+        // Write the in-memory archive to SDMC via ctrulib
+        FSUSER_CreateFile(archive, fsMakePath(PATH_ASCII, dest_path.c_str()), 0, mb.size);
+        Handle dest_handle;
+        if (R_FAILED(FSUSER_OpenFile(&dest_handle, archive, fsMakePath(PATH_ASCII, dest_path.c_str()), FS_OPEN_WRITE, 0)))
+            return -1;
+
+        const u64 chunk = 0x10000;
+        u64 offset = 0;
+        u32 bytes_written = 0;
+        while (offset < mb.size) {
+            u64 to_write = std::min(chunk, mb.size - offset);
+            if (R_FAILED(FSFILE_Write(dest_handle, &bytes_written, offset, mb.data + offset, to_write, FS_WRITE_FLUSH))) {
+                FSFILE_Close(dest_handle);
+                FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, dest_path.c_str()));
+                return -1;
+            }
+            offset += bytes_written;
+        }
+
+        FSFILE_Close(dest_handle);
         return 0;
     }
 }

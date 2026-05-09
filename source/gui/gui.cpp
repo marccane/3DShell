@@ -198,6 +198,10 @@ namespace GUI {
                     DisplayImageViewerBottom(&item);
                     break;
 
+                case MENU_STATE_MESSAGE:
+                    GUI::DisplayMessage();
+                    break;
+
                 default:
                     break;
             }
@@ -232,6 +236,10 @@ namespace GUI {
 
                 case MENU_STATE_IMAGEVIEWER:
                     GUI::ControlImageViewer(&item, &kDown, &kHeld, &delta_time);
+                    break;
+
+                case MENU_STATE_MESSAGE:
+                    GUI::ControlMessage(&item, &kDown);
                     break;
 
                 default:

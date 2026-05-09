@@ -1,5 +1,6 @@
 #include <codecvt>
 #include <locale>
+#include <string>
 
 #include "archive_helper.h"
 #include "c2d_helper.h"
@@ -68,18 +69,48 @@ namespace Options {
         }
     }
 
+    static std::string FormatSize(u64 bytes) {
+        char buf[32];
+        if (bytes >= 1024ULL * 1024 * 1024)
+            std::snprintf(buf, sizeof(buf), "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
+        else if (bytes >= 1024 * 1024)
+            std::snprintf(buf, sizeof(buf), "%.2f MB", bytes / (1024.0 * 1024.0));
+        else if (bytes >= 1024)
+            std::snprintf(buf, sizeof(buf), "%.2f KB", bytes / 1024.0);
+        else
+            std::snprintf(buf, sizeof(buf), "%llu B", static_cast<unsigned long long>(bytes));
+        return buf;
+    }
+
     static void Compress(MenuItem *item) {
-        if (item->entries[item->selected].attributes & FS_ATTRIBUTE_DIRECTORY)
-            return;
         const std::u16string entry_name_utf16 = reinterpret_cast<const char16_t *>(item->entries[item->selected].name);
         const std::string filename = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.to_bytes(entry_name_utf16.data());
         std::string path = cfg.cwd + filename;
+        std::string dest_path = cfg.cwd + filename + ".zip";
 
-        if (R_SUCCEEDED(ArchiveHelper::Compress(path))) {
-            FS::GetDirList(cfg.cwd, item->entries);
-            GUI::ResetCheckbox(item);
-            Options::ResetSelector();
-            options_more = false;
+        Options::ResetSelector();
+        options_more = false;
+
+        int ret = ArchiveHelper::CompressZip(path);
+
+        FS::GetDirList(cfg.cwd, item->entries);
+        GUI::ResetCheckbox(item);
+        GUI::RecalcStorageSize(item);
+
+        if (ret == 0) {
+            Handle fh;
+            u64 size = 0;
+            if (R_SUCCEEDED(FSUSER_OpenFile(&fh, archive, fsMakePath(PATH_ASCII, dest_path.c_str()), FS_OPEN_READ, 0))) {
+                FSFILE_GetSize(fh, &size);
+                FSFILE_Close(fh);
+            }
+            std::string truncated = dest_path.length() > 30 ? dest_path.substr(dest_path.length() - 30) : dest_path;
+            GUI::SetMessage("Archive created", truncated, "Size: " + Options::FormatSize(size));
+            item->state = MENU_STATE_MESSAGE;
+        } else if (ret == -2) {
+            GUI::SetMessage("Already exists", filename + ".zip already exists.", "Delete it first to overwrite.");
+            item->state = MENU_STATE_MESSAGE;
+        } else {
             item->state = MENU_STATE_FILEBROWSER;
         }
     }
@@ -183,7 +214,7 @@ namespace GUI {
             C2D::Text(66, 78, 0.42f, cfg.dark_theme? TEXT_MIN_COLOUR_DARK : TEXT_MIN_COLOUR_LIGHT, "New folder");
             C2D::Text(66, 114, 0.42f, cfg.dark_theme? TEXT_MIN_COLOUR_DARK : TEXT_MIN_COLOUR_LIGHT, "Rename");
             C2D::Text(170, 78, 0.42f, cfg.dark_theme? TEXT_MIN_COLOUR_DARK : TEXT_MIN_COLOUR_LIGHT, "New file");
-            C2D::Text(170, 114, 0.42f, cfg.dark_theme? TEXT_MIN_COLOUR_DARK : TEXT_MIN_COLOUR_LIGHT, "Compress");
+            C2D::Text(170, 114, 0.42f, cfg.dark_theme? TEXT_MIN_COLOUR_DARK : TEXT_MIN_COLOUR_LIGHT, "Compress zip");
         }
     }
 
