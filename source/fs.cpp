@@ -81,7 +81,7 @@ namespace FS {
             return FileTypeImage;
         else if ((!ext.compare(".JSON")) || (!ext.compare(".LOG")) || (!ext.compare(".TXT")) || (!ext.compare(".CFG")) || (!ext.compare(".INI")))
             return FileTypeText;
-        else if ((!ext.compare(".ZIP")) || (!ext.compare(".RAR")) || (!ext.compare(".7Z")) || (!ext.compare(".LZMA")))
+        else if ((!ext.compare(".ZIP")) || (!ext.compare(".RAR")) || (!ext.compare(".7Z")) || (!ext.compare(".LZMA")) || (!ext.compare(".GZ")))
             return FileTypeZip;
             
         return FileTypeNone;

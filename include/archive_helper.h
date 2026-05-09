@@ -5,6 +5,8 @@
 
 namespace ArchiveHelper {
     int Extract(const std::string &path);
+    int ExtractGzip(const std::string &path);
+    int Compress(const std::string &path);
 }
 
 #endif

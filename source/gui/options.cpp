@@ -1,6 +1,7 @@
 #include <codecvt>
 #include <locale>
 
+#include "archive_helper.h"
 #include "c2d_helper.h"
 #include "colours.h"
 #include "config.h"
@@ -64,6 +65,22 @@ namespace Options {
         if (R_SUCCEEDED(FSUSER_CreateFile(archive, fsMakePath(PATH_UTF16, path_u16.c_str()), 0, 0))) {
             FS::GetDirList(cfg.cwd, item->entries);
             GUI::ResetCheckbox(item);
+        }
+    }
+
+    static void Compress(MenuItem *item) {
+        if (item->entries[item->selected].attributes & FS_ATTRIBUTE_DIRECTORY)
+            return;
+        const std::u16string entry_name_utf16 = reinterpret_cast<const char16_t *>(item->entries[item->selected].name);
+        const std::string filename = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.to_bytes(entry_name_utf16.data());
+        std::string path = cfg.cwd + filename;
+
+        if (R_SUCCEEDED(ArchiveHelper::Compress(path))) {
+            FS::GetDirList(cfg.cwd, item->entries);
+            GUI::ResetCheckbox(item);
+            Options::ResetSelector();
+            options_more = false;
+            item->state = MENU_STATE_FILEBROWSER;
         }
     }
 
@@ -166,6 +183,7 @@ namespace GUI {
             C2D::Text(66, 78, 0.42f, cfg.dark_theme? TEXT_MIN_COLOUR_DARK : TEXT_MIN_COLOUR_LIGHT, "New folder");
             C2D::Text(66, 114, 0.42f, cfg.dark_theme? TEXT_MIN_COLOUR_DARK : TEXT_MIN_COLOUR_LIGHT, "Rename");
             C2D::Text(170, 78, 0.42f, cfg.dark_theme? TEXT_MIN_COLOUR_DARK : TEXT_MIN_COLOUR_LIGHT, "New file");
+            C2D::Text(170, 114, 0.42f, cfg.dark_theme? TEXT_MIN_COLOUR_DARK : TEXT_MIN_COLOUR_LIGHT, "Compress");
         }
     }
 
@@ -187,10 +205,7 @@ namespace GUI {
         else {
             Utils::SetBounds(&column, 0, 2);
             
-            if (column == 1)
-                Utils::SetBounds(&row, 0, 0);
-            else
-                Utils::SetBounds(&row, 0, 1);
+            Utils::SetBounds(&row, 0, 1);
         }
 
         if (*kDown & KEY_A) {
@@ -232,6 +247,8 @@ namespace GUI {
                 else {
                     if (column == 0)
                         Options::CreateFile(item);
+                    else if (column == 1)
+                        Options::Compress(item);
                 }
             }
             if (column == 3) {
@@ -292,12 +309,16 @@ namespace GUI {
                 }
             }
         }
-        else if ((Touch::Rect(160, 105, 263, 141)) && (!options_more)) {
+        else if (Touch::Rect(160, 105, 263, 141)) {
             row = 1;
             column = 1;
-            
-            if (*kDown & KEY_TOUCH)
-                Options::Move(item);
+
+            if (*kDown & KEY_TOUCH) {
+                if (!options_more)
+                    Options::Move(item);
+                else
+                    Options::Compress(item);
+            }
         }
         else if ((Touch::Rect(56, 142, 159, 178)) && (!options_more)) {
             row = 0;

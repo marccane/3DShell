@@ -128,13 +128,17 @@ namespace GUI {
                             item->state = MENU_STATE_IMAGEVIEWER;
                         break;
 
-                    case FileTypeZip:
-                        if (R_SUCCEEDED(ArchiveHelper::Extract(path))) {
+                    case FileTypeZip: {
+                        std::string ext = FS::GetFileExt(filename);
+                        bool ok = (!ext.compare(".GZ"))
+                            ? R_SUCCEEDED(ArchiveHelper::ExtractGzip(path))
+                            : R_SUCCEEDED(ArchiveHelper::Extract(path));
+                        if (ok) {
                             FS::GetDirList(cfg.cwd, item->entries);
                             GUI::ResetCheckbox(item);
                         }
-
                         break;
+                    }
                     
                     default:
                         break;
