@@ -1,8 +1,10 @@
 #include <archive.h>
 #include <archive_entry.h>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <zlib.h>
 
 #include "config.h"
 #include "fs.h"
@@ -154,6 +156,100 @@ namespace ArchiveHelper {
         archive_read_free(arch);
         archive_write_close(ext);
         archive_write_free(ext);
+        return 0;
+    }
+
+    int ExtractGzip(const std::string &path) {
+        std::string dest_path = cfg.cwd + std::filesystem::path(path).stem().string();
+        std::string filename = std::filesystem::path(path).filename();
+
+        FILE *size_fp = std::fopen(path.c_str(), "rb");
+        if (!size_fp)
+            return -1;
+        std::fseek(size_fp, 0, SEEK_END);
+        u64 src_size = std::ftell(size_fp);
+        std::fclose(size_fp);
+
+        gzFile src = gzopen(path.c_str(), "rb");
+        if (!src)
+            return -1;
+
+        FILE *dest = std::fopen(dest_path.c_str(), "wb");
+        if (!dest) {
+            gzclose(src);
+            return -1;
+        }
+
+        const int buf_size = 0x10000;
+        u8 *buf = new u8[buf_size];
+        int bytes_read;
+
+        while ((bytes_read = gzread(src, buf, buf_size)) > 0) {
+            if (Utils::IsCancelButtonPressed()) {
+                gzclose(src);
+                std::fclose(dest);
+                delete[] buf;
+                std::remove(dest_path.c_str());
+                return 0;
+            }
+
+            std::fwrite(buf, 1, bytes_read, dest);
+            GUI::ProgressBar("Extracting", filename, gzoffset(src), src_size);
+        }
+
+        delete[] buf;
+        gzclose(src);
+        std::fclose(dest);
+        return 0;
+    }
+
+    int Compress(const std::string &path) {
+        std::string dest_path = path + ".gz";
+        std::string filename = std::filesystem::path(path).filename();
+
+        FILE *src = std::fopen(path.c_str(), "rb");
+        if (!src)
+            return -1;
+
+        std::fseek(src, 0, SEEK_END);
+        u64 src_size = std::ftell(src);
+        std::fseek(src, 0, SEEK_SET);
+
+        gzFile dest = gzopen(dest_path.c_str(), "wb");
+        if (!dest) {
+            std::fclose(src);
+            return -1;
+        }
+
+        const int buf_size = 0x10000;
+        u8 *buf = new u8[buf_size];
+        u64 offset = 0;
+        size_t bytes_read;
+
+        while ((bytes_read = std::fread(buf, 1, buf_size, src)) > 0) {
+            if (Utils::IsCancelButtonPressed()) {
+                std::fclose(src);
+                gzclose(dest);
+                delete[] buf;
+                std::remove(dest_path.c_str());
+                return 0;
+            }
+
+            if (gzwrite(dest, buf, bytes_read) == 0) {
+                std::fclose(src);
+                gzclose(dest);
+                delete[] buf;
+                std::remove(dest_path.c_str());
+                return -1;
+            }
+
+            offset += bytes_read;
+            GUI::ProgressBar("Compressing", filename, offset, src_size);
+        }
+
+        delete[] buf;
+        std::fclose(src);
+        gzclose(dest);
         return 0;
     }
 }
