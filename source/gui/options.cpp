@@ -1,6 +1,7 @@
 #include <codecvt>
 #include <locale>
 #include <string>
+#include <vector>
 
 #include "archive_helper.h"
 #include "c2d_helper.h"
@@ -83,15 +84,34 @@ namespace Options {
     }
 
     static void Compress(MenuItem *item) {
-        const std::u16string entry_name_utf16 = reinterpret_cast<const char16_t *>(item->entries[item->selected].name);
-        const std::string filename = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.to_bytes(entry_name_utf16.data());
-        std::string path = cfg.cwd + filename;
-        std::string dest_path = cfg.cwd + filename + ".zip";
+        std::vector<std::string> paths;
+        std::string dest_path;
+
+        bool multi = (item->checked_count > 1) && (item->checked_cwd == cfg.cwd);
+
+        if (multi) {
+            for (u32 i = 0; i < item->checked.size(); i++) {
+                if (item->checked.at(i)) {
+                    const std::u16string n = reinterpret_cast<const char16_t *>(item->entries[i].name);
+                    paths.push_back(cfg.cwd + std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.to_bytes(n.data()));
+                }
+            }
+            std::string cwd_trim = cfg.cwd.substr(0, cfg.cwd.size() - 1);
+            size_t slash = cwd_trim.rfind('/');
+            std::string archive_name = (slash != std::string::npos && slash + 1 < cwd_trim.size())
+                ? cwd_trim.substr(slash + 1) : "archive";
+            dest_path = cfg.cwd + archive_name + ".zip";
+        } else {
+            const std::u16string n = reinterpret_cast<const char16_t *>(item->entries[item->selected].name);
+            const std::string filename = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.to_bytes(n.data());
+            paths.push_back(cfg.cwd + filename);
+            dest_path = cfg.cwd + filename + ".zip";
+        }
 
         Options::ResetSelector();
         options_more = false;
 
-        int ret = ArchiveHelper::CompressZip(path);
+        int ret = ArchiveHelper::CompressZip(paths, dest_path);
 
         FS::GetDirList(cfg.cwd, item->entries);
         GUI::ResetCheckbox(item);
@@ -108,7 +128,8 @@ namespace Options {
             GUI::SetMessage("Archive created", truncated, "Size: " + Options::FormatSize(size));
             item->state = MENU_STATE_MESSAGE;
         } else if (ret == -2) {
-            GUI::SetMessage("Already exists", filename + ".zip already exists.", "Delete it first to overwrite.");
+            std::string zip_name = dest_path.substr(dest_path.rfind('/') + 1);
+            GUI::SetMessage("Already exists", zip_name + " already exists.", "Delete it first to overwrite.");
             item->state = MENU_STATE_MESSAGE;
         } else {
             item->state = MENU_STATE_FILEBROWSER;

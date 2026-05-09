@@ -380,28 +380,15 @@ namespace ArchiveHelper {
         return 0;
     }
 
-    int CompressZip(const std::string &path) {
+    static void AddPathToEntries(const std::string &path, std::vector<ArchiveDirEntry> &entries) {
         std::string filename = std::filesystem::path(path).filename().string();
-        std::string dest_path = cfg.cwd + filename + ".zip";
 
-        // Check if destination already exists
-        Handle check;
-        bool dest_exists = R_SUCCEEDED(FSUSER_OpenFile(&check, archive, fsMakePath(PATH_ASCII, dest_path.c_str()), FS_OPEN_READ, 0));
-        if (dest_exists) {
-            FSFILE_Close(check);
-            return -2; // destination .zip already exists
-        }
-
-        // Check if source is a directory
         Handle dir_check;
         bool is_dir = R_SUCCEEDED(FSUSER_OpenDirectory(&dir_check, archive, fsMakePath(PATH_ASCII, path.c_str())));
         if (is_dir) FSDIR_Close(dir_check);
 
-        // Collect entries (single file or full dir tree) with sizes for progress tracking
-        std::vector<ArchiveDirEntry> entries;
         if (is_dir) {
-            std::string dir_path = path + "/";
-            CollectEntries(dir_path, filename + "/", entries);
+            CollectEntries(path + "/", filename + "/", entries);
         } else {
             u64 size = 0;
             Handle f;
@@ -411,6 +398,21 @@ namespace ArchiveHelper {
             }
             entries.push_back({path, filename, false, size});
         }
+    }
+
+    int CompressZip(const std::vector<std::string> &paths, const std::string &dest_path) {
+        // Check if destination already exists
+        Handle check;
+        bool dest_exists = R_SUCCEEDED(FSUSER_OpenFile(&check, archive, fsMakePath(PATH_ASCII, dest_path.c_str()), FS_OPEN_READ, 0));
+        if (dest_exists) {
+            FSFILE_Close(check);
+            return -2;
+        }
+
+        // Collect all entries from every path
+        std::vector<ArchiveDirEntry> entries;
+        for (auto &path : paths)
+            AddPathToEntries(path, entries);
 
         u64 total = 0;
         for (auto &e : entries)
@@ -442,7 +444,7 @@ namespace ArchiveHelper {
                 archive_write_header(a, ae);
                 archive_entry_free(ae);
             } else {
-                ret = WriteFileEntry(a, e.full_path, e.entry_name, filename, progress, total, e.size);
+                ret = WriteFileEntry(a, e.full_path, e.entry_name, e.entry_name, progress, total, e.size);
                 if (ret != 0) break;
             }
         }
